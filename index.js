@@ -14,6 +14,19 @@ import { callGenericPopup, POPUP_TYPE } from '../../../popup.js';
 
 const SETTINGS_KEY = 'cache_token_usage';
 const PRICE_PLACEHOLDER = 'claude-sonnet-4, 3, 0.3, 3.75, 15\ngpt-4o, 2.5, 1.25, -, 10';
+// Prices in USD per 1M tokens: model, input, cached, cache_write, output. Checked against the providers' pricing pages.
+const DEFAULT_PRICES = [
+    '# DeepSeek peak rates (off-peak is half). https://api-docs.deepseek.com/quick_start/pricing',
+    'deepseek-flash, 0.3, 0.006, -, 1.2',
+    'deepseek-v4-flash, 0.3, 0.006, -, 1.2',
+    'deepseek-v4-pro, 1.32, 0.044, -, 3.96',
+    '# OpenAI. GPT-4o mini needs its own line, this one also matches it.',
+    'gpt-4o, 2.5, 1.25, -, 10',
+    '# Anthropic (5 minute cache write). https://platform.claude.com/docs/en/about-claude/pricing',
+    'claude-sonnet-5, 2, 0.2, 2.5, 10',
+    'claude-sonnet-5-5, 2, 0.1, 2.5, 10',
+    'claude-sonnet-5.5, 2, 0.1, 2.5, 10',
+].join('\n');
 const GENERATE_URL = '/api/backends/chat-completions/generate';
 const USAGE_WAIT_MS = 3000;
 const MAX_PENDING = 5;
@@ -312,8 +325,14 @@ function renderOne(messageId) {
  */
 
 function getSettings() {
-    extension_settings[SETTINGS_KEY] = extension_settings[SETTINGS_KEY] ?? { prices: '' };
-    return extension_settings[SETTINGS_KEY];
+    const settings = extension_settings[SETTINGS_KEY] ?? (extension_settings[SETTINGS_KEY] = { prices: '' });
+    if (!settings.defaultsApplied) {
+        // Fill in the default prices once, without overwriting rules the user already wrote
+        settings.defaultsApplied = true;
+        settings.prices = settings.prices || DEFAULT_PRICES;
+        saveSettingsDebounced();
+    }
+    return settings;
 }
 
 /**
