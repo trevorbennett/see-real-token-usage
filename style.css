@@ -1,5 +1,5 @@
 .mes .ctu_usage {
-    cursor: default;
+    cursor: pointer;
     opacity: 0.7;
     font-size: calc(var(--mainFontSize) * 0.75);
     line-height: 1.2;

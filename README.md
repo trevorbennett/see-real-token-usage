@@ -6,6 +6,15 @@ SillyTavern extension that shows the API-reported cached and non-cached input to
 
 Copy this folder to `public/scripts/extensions/third-party/` (or install from the repo URL in the Extensions panel), then reload SillyTavern. The usage is shown regardless of the "Message token count" setting.
 
+## Cost
+
+Click the usage under a message to see the cost of each part (cached, new, cache write, output) in cents, with fractions of a cent. Prices come from:
+
+1. Rules you add under Extensions > See Real Token Usage, one per line: `model, input, cached, cache_write, output` (USD per 1M tokens, `-` = same as input, longest model match wins).
+2. Otherwise the loaded model list, when it has pricing (e.g. OpenRouter).
+
+Costs use current prices, not the prices at generation time.
+
 ## Supported formats
 
 OpenAI-style (OpenAI, Azure, OpenRouter, xAI, Groq, Mistral, Fireworks, Moonshot, Claude proxies), Anthropic, Gemini/Vertex, DeepSeek, and Cohere (no cache data).

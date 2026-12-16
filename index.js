@@ -1,5 +1,7 @@
-import { eventSource, event_types } from '../../../../script.js';
-import { getContext } from '../../../extensions.js';
+import { eventSource, event_types, saveSettingsDebounced } from '../../../../script.js';
+import { extension_settings, getContext } from '../../../extensions.js';
+import { model_list } from '../../../openai.js';
+import { callGenericPopup, POPUP_TYPE } from '../../../popup.js';
 
 /**
  * Shows cached vs. non-cached input token counts reported by the API under the built-in message token counter.
@@ -10,6 +12,8 @@ import { getContext } from '../../../extensions.js';
  * - OpenAI-like providers that only report usage when asked (stream_options.include_usage) report none while streaming.
  */
 
+const SETTINGS_KEY = 'cache_token_usage';
+const PRICE_PLACEHOLDER = 'claude-sonnet-4, 3, 0.3, 3.75, 15\ngpt-4o, 2.5, 1.25, -, 10';
 const GENERATE_URL = '/api/backends/chat-completions/generate';
 const USAGE_WAIT_MS = 3000;
 const MAX_PENDING = 5;
@@ -283,6 +287,7 @@ function renderMessage(element) {
         div.textContent = line;
         return div;
     }));
+    tooltip.push('Click for cost');
     display.setAttribute('title', tooltip.join('\n'));
 }
 
@@ -297,8 +302,203 @@ function renderOne(messageId) {
     }
 }
 
+/**
+ * @typedef {object} Price
+ * @property {number} input USD per 1M non-cached input tokens
+ * @property {number} [cached] USD per 1M cached input tokens (defaults to the input price)
+ * @property {number} [write] USD per 1M cache write tokens (defaults to the input price)
+ * @property {number} output USD per 1M output tokens
+ * @property {string} source Where the price came from
+ */
+
+function getSettings() {
+    extension_settings[SETTINGS_KEY] = extension_settings[SETTINGS_KEY] ?? { prices: '' };
+    return extension_settings[SETTINGS_KEY];
+}
+
+/**
+ * Parses a price field. "-" or empty means "not specified".
+ * @param {string|undefined} value Raw field
+ * @returns {number|undefined}
+ */
+function parsePrice(value) {
+    const trimmed = (value ?? '').trim();
+    if (!trimmed || trimmed === '-') {
+        return undefined;
+    }
+    const number = Number(trimmed.replace(/^\$/, ''));
+    return Number.isFinite(number) && number >= 0 ? number : undefined;
+}
+
+/**
+ * Finds a price for a model: user-defined rules first (longest matching pattern wins), then the loaded model list.
+ * @param {string} model Model ID of the message
+ * @returns {Price|null}
+ */
+function findPrice(model) {
+    if (!model) {
+        return null;
+    }
+    const id = model.toLowerCase();
+
+    let best = null;
+    for (const line of getSettings().prices.split('\n')) {
+        if (!line.trim() || line.trim().startsWith('#')) {
+            continue;
+        }
+        const [pattern, input, cached, write, output] = line.split(',');
+        const key = (pattern ?? '').trim().toLowerCase();
+        const inputPrice = parsePrice(input);
+        const outputPrice = parsePrice(output);
+        if (!key || inputPrice === undefined || outputPrice === undefined || !id.includes(key)) {
+            continue;
+        }
+        if (!best || key.length > best.key.length) {
+            best = { key, price: { input: inputPrice, cached: parsePrice(cached), write: parsePrice(write), output: outputPrice, source: `custom rule "${key}"` } };
+        }
+    }
+    if (best) {
+        return best.price;
+    }
+
+    const entry = Array.isArray(model_list) ? model_list.find(x => x?.id === model) : null;
+    const pricing = entry?.pricing;
+    if (!pricing) {
+        return null;
+    }
+    const perToken = (value) => (value === undefined || value === null || value === '' || !Number.isFinite(Number(value))) ? undefined : Number(value) * 1_000_000;
+    const perMillion = (value) => (value === undefined || value === null || value === '' || !Number.isFinite(Number(value))) ? undefined : Number(value);
+
+    if (pricing.prompt !== undefined) {
+        // OpenRouter-style: USD per token
+        const input = perToken(pricing.prompt);
+        const output = perToken(pricing.completion);
+        if (input !== undefined && output !== undefined) {
+            return { input, output, cached: perToken(pricing.input_cache_read), write: perToken(pricing.input_cache_write), source: 'model list' };
+        }
+    } else if (pricing.input !== undefined) {
+        // USD per 1M tokens
+        const input = perMillion(pricing.input);
+        const output = perMillion(pricing.output);
+        if (input !== undefined && output !== undefined) {
+            return { input, output, source: 'model list' };
+        }
+    }
+    return null;
+}
+
+/**
+ * Formats US cents with fractions of a cent.
+ * @param {number} cents
+ * @returns {string}
+ */
+function formatCents(cents) {
+    if (cents === 0) {
+        return '0¢';
+    }
+    return `${cents >= 1 ? cents.toFixed(2) : cents.toFixed(4)}¢`;
+}
+
+function escapeHtml(value) {
+    const div = document.createElement('div');
+    div.textContent = String(value);
+    return div.innerHTML;
+}
+
+/**
+ * Shows the cost breakdown of a message's token usage.
+ * @param {number} messageId Message ID
+ */
+async function showCostPopup(messageId) {
+    const message = getContext().chat[messageId];
+    const usage = /** @type {TokenUsage|undefined} */ (message?.extra?.token_usage);
+    if (!usage) {
+        return;
+    }
+
+    const model = message.extra?.model ?? '';
+    const price = findPrice(model);
+    const rows = [];
+    let totalCents = 0;
+    let assumed = false;
+
+    const addRow = (label, tokens, pricePerMillion, isAssumed) => {
+        if (typeof tokens !== 'number') {
+            return;
+        }
+        const cents = tokens * pricePerMillion / 1_000_000 * 100;
+        totalCents += cents;
+        assumed = assumed || isAssumed;
+        rows.push(`<tr><td>${label}${isAssumed ? ' *' : ''}</td><td style="text-align:right">${tokens}</td><td style="text-align:right">${formatCents(cents)}</td></tr>`);
+    };
+
+    let body;
+    if (price) {
+        addRow('Cached input', usage.cached, price.cached ?? price.input, price.cached === undefined);
+        addRow('Non-cached input', usage.uncached, price.input, false);
+        if (usage.cache_write) {
+            addRow('Cache write', usage.cache_write, price.write ?? price.input, price.write === undefined);
+        }
+        addRow('Output', usage.output, price.output, false);
+        rows.push(`<tr><td><b>Total</b></td><td></td><td style="text-align:right"><b>${formatCents(totalCents)}</b></td></tr>`);
+        body = `<table style="width:100%">
+            <tr><th style="text-align:left">Type</th><th style="text-align:right">Tokens</th><th style="text-align:right">Cost</th></tr>
+            ${rows.join('')}</table>
+            <small>Prices: USD per 1M tokens, input ${price.input}${price.cached !== undefined ? `, cached ${price.cached}` : ''}${price.write !== undefined ? `, cache write ${price.write}` : ''}, output ${price.output} (${escapeHtml(price.source)}).
+            ${assumed ? '<br>* No price given for this type; the input price was used.' : ''}</small>`;
+    } else {
+        const counts = [
+            ['Cached input', usage.cached], ['Non-cached input', usage.uncached],
+            ['Cache write', usage.cache_write], ['Output', usage.output],
+        ].filter(([, tokens]) => typeof tokens === 'number')
+            .map(([label, tokens]) => `<li>${label}: ${tokens}</li>`).join('');
+        body = `<p>No price known for <code>${escapeHtml(model || 'unknown model')}</code>.
+            Add one under Extensions &gt; See Real Token Usage.</p><ul>${counts}</ul>`;
+    }
+
+    await callGenericPopup(`<h3>Cost of message #${messageId}</h3><div class="flex-container flexFlowColumn">${body}</div>
+        <small>Based on current prices, not the prices at generation time.</small>`, POPUP_TYPE.TEXT, '', { allowVerticalScrolling: true });
+}
+
+function initSettingsPanel() {
+    const html = `
+    <div class="cache_token_usage_settings">
+        <div class="inline-drawer">
+            <div class="inline-drawer-toggle inline-drawer-header">
+                <b>See Real Token Usage</b>
+                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+            </div>
+            <div class="inline-drawer-content">
+                <small>Prices used for the cost shown when clicking the usage under a message. USD per 1M tokens, one model per line:
+                <code>model, input, cached, cache_write, output</code>.
+                The model is matched as part of the model ID (longest match wins). Use <code>-</code> for "same as input". Lines starting with # are ignored.
+                Without a rule, the price is taken from the loaded model list when available (e.g. OpenRouter).</small>
+                <textarea id="ctu_prices" class="text_pole textarea_compact" rows="6" placeholder="${escapeHtml(PRICE_PLACEHOLDER)}"></textarea>
+            </div>
+        </div>
+    </div>`;
+    document.getElementById('extensions_settings2')?.insertAdjacentHTML('beforeend', html);
+    const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('ctu_prices'));
+    if (textarea) {
+        textarea.value = getSettings().prices;
+        textarea.addEventListener('input', () => {
+            getSettings().prices = textarea.value;
+            saveSettingsDebounced();
+        });
+    }
+}
+
 (function init() {
     installFetchObserver();
+    initSettingsPanel();
+
+    document.addEventListener('click', event => {
+        const target = event.target instanceof Element ? event.target.closest('.ctu_usage') : null;
+        const mes = target?.closest('.mes');
+        if (mes) {
+            showCostPopup(Number(mes.getAttribute('mesid')));
+        }
+    });
 
     eventSource.on(event_types.MESSAGE_RECEIVED, onMessageReceived);
     eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, renderOne);
