@@ -1,7 +1,43 @@
+/* A real button, so it is focusable, works with Enter/Space and is announced by screen readers */
 .mes .cct_usage {
-    cursor: pointer;
-    opacity: 0.7;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0;
+    padding: 4px 2px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    font: inherit;
     font-size: calc(var(--mainFontSize) * 0.75);
     line-height: 1.2;
     text-align: center;
+    cursor: pointer;
+    opacity: 0.85;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.mes .cct_usage .cct_line {
+    display: block;
+    text-decoration: underline dotted;
+    text-underline-offset: 2px;
+}
+
+.mes .cct_usage:hover,
+.mes .cct_usage:active {
+    opacity: 1;
+    background: rgb(from var(--SmartThemeBodyColor) r g b / 0.1);
+}
+
+.mes .cct_usage:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--SmartThemeQuoteColor);
+    outline-offset: 1px;
 }

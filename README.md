@@ -6,7 +6,7 @@ SillyTavern's own per-message token count (`123t`) is an estimate from a local t
 
 ## Features
 
-- **Per-message usage.** Under the avatar of each generated message, up to three lines: `N cached`, `N new`, and `N write` (cache writes, only when above zero). Large numbers are shortened (`1.2k`). Hovering shows the exact numbers plus the output token count.
+- **Per-message usage.** Under the avatar of each generated message, up to three lines: `N cached`, `N new`, and `N write` (cache writes, only when above zero). Large numbers are shortened (`1.2k`). Hovering shows the exact numbers plus the output token count. The usage is a real button: at least 44px tall, reachable with Tab, opened with Enter or Space or a tap, and announced by screen readers with the exact numbers. Touch screens don't show hover text, but the cost popup lists every number.
 - **Cost on click.** Clicking the usage opens a popup with the cost of cached input, non-cached input, cache writes and output, and the total, in cents with fractions of a cent (for example `0.0123¢`).
 - **Configurable prices.** A settings panel (Extensions > Cache & Cost Tracker) holds one price rule per line. It starts with rules for DeepSeek, GPT-4o and Claude Sonnet 5.
 - **Saved with the chat.** The numbers are stored in the message as `extra.token_usage`, so they survive reloads, and are kept per swipe.

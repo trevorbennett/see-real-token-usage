@@ -272,36 +272,44 @@ function renderMessage(element) {
         if (!anchor) {
             return;
         }
-        display = document.createElement('div');
+        display = document.createElement('button');
+        display.setAttribute('type', 'button');
         display.classList.add('cct_usage');
         anchor.after(display);
     }
 
     const lines = [];
     const tooltip = [];
+    const spoken = [];
     if (typeof usage.cached === 'number') {
         lines.push(`${formatCompact(usage.cached)} cached`);
         tooltip.push(`Cached input tokens: ${usage.cached}`);
+        spoken.push(`${usage.cached} cached`);
     }
     if (typeof usage.uncached === 'number') {
         lines.push(`${formatCompact(usage.uncached)} new`);
         tooltip.push(`Non-cached input tokens: ${usage.uncached}`);
+        spoken.push(`${usage.uncached} new`);
     }
     if (typeof usage.cache_write === 'number' && usage.cache_write > 0) {
         lines.push(`${formatCompact(usage.cache_write)} write`);
         tooltip.push(`Cache write tokens: ${usage.cache_write}`);
+        spoken.push(`${usage.cache_write} written to cache`);
     }
     if (typeof usage.output === 'number') {
         tooltip.push(`Output tokens: ${usage.output}`);
+        spoken.push(`${usage.output} output`);
     }
 
     display.replaceChildren(...lines.map(line => {
-        const div = document.createElement('div');
-        div.textContent = line;
-        return div;
+        const span = document.createElement('span');
+        span.classList.add('cct_line');
+        span.textContent = line;
+        return span;
     }));
     tooltip.push('Click for cost');
     display.setAttribute('title', tooltip.join('\n'));
+    display.setAttribute('aria-label', `Token usage: ${spoken.join(', ')}. Show cost.`);
 }
 
 function renderAll() {
