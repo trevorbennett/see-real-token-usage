@@ -5,8 +5,3 @@
     line-height: 1.2;
     text-align: center;
 }
-
-/* Follows the built-in "Message token count" setting */
-body.no-tokenCount .ctu_usage {
-    display: none !important;
-}

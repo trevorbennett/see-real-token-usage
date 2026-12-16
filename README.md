@@ -4,7 +4,7 @@ SillyTavern extension that shows the API-reported cached and non-cached input to
 
 ## Install
 
-Copy this folder to `public/scripts/extensions/third-party/` (or install from the repo URL in the Extensions panel), then reload SillyTavern. The display follows the "Message token count" setting.
+Copy this folder to `public/scripts/extensions/third-party/` (or install from the repo URL in the Extensions panel), then reload SillyTavern. The usage is shown regardless of the "Message token count" setting.
 
 ## Supported formats
 
