@@ -1,0 +1,12 @@
+.mes .ctu_usage {
+    cursor: default;
+    opacity: 0.7;
+    font-size: calc(var(--mainFontSize) * 0.75);
+    line-height: 1.2;
+    text-align: center;
+}
+
+/* Follows the built-in "Message token count" setting */
+body.no-tokenCount .ctu_usage {
+    display: none !important;
+}
