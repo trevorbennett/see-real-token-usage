@@ -1,12 +1,12 @@
 {
-    "display_name": "See Real Token Usage",
+    "display_name": "Cache & Cost Tracker",
     "loading_order": 100,
     "requires": [],
     "optional": [],
     "js": "index.js",
     "css": "style.css",
     "author": "trevorbennett",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "homePage": "https://github.com/trevorbennett/see-real-token-usage",
     "auto_update": true
 }

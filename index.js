@@ -4,15 +4,15 @@ import { model_list } from '../../../openai.js';
 import { callGenericPopup, POPUP_TYPE } from '../../../popup.js';
 
 /**
- * See Real Token Usage
+ * Cache & Cost Tracker
  *
  * Shows the token usage the API reported for each generated message (cached vs. non-cached input, cache writes),
  * and the cost of it on click. It observes chat completion responses in the browser, so it needs no changes
  * to SillyTavern itself. It can only show what the SillyTavern server forwards: see the README for the limits.
  */
 
-const SETTINGS_KEY = 'see_real_token_usage';
-const LEGACY_SETTINGS_KEY = 'cache_token_usage';
+const SETTINGS_KEY = 'cache_cost_tracker';
+const LEGACY_SETTINGS_KEYS = ['see_real_token_usage', 'cache_token_usage'];
 const PRICE_PLACEHOLDER = 'claude-sonnet-4, 3, 0.3, 3.75, 15\ngpt-4o, 2.5, 1.25, -, 10';
 // Prices in USD per 1M tokens: model, input, cached, cache_write, output. Checked against the providers' pricing pages.
 const DEFAULT_PRICES = [
@@ -200,7 +200,7 @@ function installFetchObserver() {
                 }
             }
         } catch (error) {
-            console.debug('[See Real Token Usage] Could not observe request', error);
+            console.debug('[Cache & Cost Tracker] Could not observe request', error);
         }
         return response;
     };
@@ -260,7 +260,7 @@ function formatCompact(value) {
 function renderMessage(element) {
     const messageId = Number(element.getAttribute('mesid'));
     const usage = /** @type {TokenUsage|undefined} */ (getContext().chat[messageId]?.extra?.token_usage);
-    let display = element.querySelector('.srtu_usage');
+    let display = element.querySelector('.cct_usage');
 
     if (!usage) {
         display?.remove();
@@ -273,7 +273,7 @@ function renderMessage(element) {
             return;
         }
         display = document.createElement('div');
-        display.classList.add('srtu_usage');
+        display.classList.add('cct_usage');
         anchor.after(display);
     }
 
@@ -325,11 +325,15 @@ function renderOne(messageId) {
  */
 
 function getSettings() {
-    if (!extension_settings[SETTINGS_KEY] && extension_settings[LEGACY_SETTINGS_KEY]) {
-        // Settings saved under the extension's previous name
-        extension_settings[SETTINGS_KEY] = extension_settings[LEGACY_SETTINGS_KEY];
-        delete extension_settings[LEGACY_SETTINGS_KEY];
-        saveSettingsDebounced();
+    // Settings saved under the extension's previous names
+    for (const legacyKey of LEGACY_SETTINGS_KEYS) {
+        if (extension_settings[legacyKey]) {
+            if (!extension_settings[SETTINGS_KEY]) {
+                extension_settings[SETTINGS_KEY] = extension_settings[legacyKey];
+            }
+            delete extension_settings[legacyKey];
+            saveSettingsDebounced();
+        }
     }
     const settings = extension_settings[SETTINGS_KEY] ?? (extension_settings[SETTINGS_KEY] = { prices: '' });
     if (!settings.defaultsApplied) {
@@ -478,7 +482,7 @@ async function showCostPopup(messageId) {
         ].filter(([, tokens]) => typeof tokens === 'number')
             .map(([label, tokens]) => `<li>${label}: ${tokens}</li>`).join('');
         body = `<p>No price known for <code>${escapeHtml(model || 'unknown model')}</code>.
-            Add one under Extensions &gt; See Real Token Usage.</p><ul>${counts}</ul>`;
+            Add one under Extensions &gt; Cache &amp; Cost Tracker.</p><ul>${counts}</ul>`;
     }
 
     await callGenericPopup(`<h3>Cost of message #${messageId}</h3><div class="flex-container flexFlowColumn">${body}</div>
@@ -487,10 +491,10 @@ async function showCostPopup(messageId) {
 
 function initSettingsPanel() {
     const html = `
-    <div class="see_real_token_usage_settings">
+    <div class="cache_cost_tracker_settings">
         <div class="inline-drawer">
             <div class="inline-drawer-toggle inline-drawer-header">
-                <b>See Real Token Usage</b>
+                <b>Cache &amp; Cost Tracker</b>
                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
             </div>
             <div class="inline-drawer-content">
@@ -498,12 +502,12 @@ function initSettingsPanel() {
                 <code>model, input, cached, cache_write, output</code>.
                 The model is matched as part of the model ID (longest match wins). Use <code>-</code> for "same as input". Lines starting with # are ignored.
                 Without a rule, the price is taken from the loaded model list when available (e.g. OpenRouter).</small>
-                <textarea id="srtu_prices" class="text_pole textarea_compact" rows="6" placeholder="${escapeHtml(PRICE_PLACEHOLDER)}"></textarea>
+                <textarea id="cct_prices" class="text_pole textarea_compact" rows="6" placeholder="${escapeHtml(PRICE_PLACEHOLDER)}"></textarea>
             </div>
         </div>
     </div>`;
     document.getElementById('extensions_settings2')?.insertAdjacentHTML('beforeend', html);
-    const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('srtu_prices'));
+    const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('cct_prices'));
     if (textarea) {
         textarea.value = getSettings().prices;
         textarea.addEventListener('input', () => {
@@ -518,7 +522,7 @@ function initSettingsPanel() {
     initSettingsPanel();
 
     document.addEventListener('click', event => {
-        const target = event.target instanceof Element ? event.target.closest('.srtu_usage') : null;
+        const target = event.target instanceof Element ? event.target.closest('.cct_usage') : null;
         const mes = target?.closest('.mes');
         if (mes) {
             showCostPopup(Number(mes.getAttribute('mesid')));

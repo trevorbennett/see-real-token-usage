@@ -1,4 +1,4 @@
-# See Real Token Usage
+# Cache & Cost Tracker
 
 A [SillyTavern](https://github.com/SillyTavern/SillyTavern) extension that shows the token usage the API actually reported for each generated message, split into cached and non-cached input. Clicking it shows what that message cost.
 
@@ -8,13 +8,13 @@ SillyTavern's own per-message token count (`123t`) is an estimate from a local t
 
 - **Per-message usage.** Under the avatar of each generated message, up to three lines: `N cached`, `N new`, and `N write` (cache writes, only when above zero). Large numbers are shortened (`1.2k`). Hovering shows the exact numbers plus the output token count.
 - **Cost on click.** Clicking the usage opens a popup with the cost of cached input, non-cached input, cache writes and output, and the total, in cents with fractions of a cent (for example `0.0123¢`).
-- **Configurable prices.** A settings panel (Extensions > See Real Token Usage) holds one price rule per line. It starts with rules for DeepSeek, GPT-4o and Claude Sonnet 5.
+- **Configurable prices.** A settings panel (Extensions > Cache & Cost Tracker) holds one price rule per line. It starts with rules for DeepSeek, GPT-4o and Claude Sonnet 5.
 - **Saved with the chat.** The numbers are stored in the message as `extra.token_usage`, so they survive reloads, and are kept per swipe.
 - **Independent of the built-in counter.** The usage shows whether or not "Message token count" is enabled.
 
 ## Install
 
-Install from the repo URL in SillyTavern's Extensions panel (Install extension), or copy this folder to `public/scripts/extensions/third-party/see-real-token-usage`. Then reload SillyTavern.
+Install from the repo URL in SillyTavern's Extensions panel (Install extension), or copy this folder to `public/scripts/extensions/third-party/cache-cost-tracker`. Then reload SillyTavern.
 
 ## What is shown
 
