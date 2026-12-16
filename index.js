@@ -4,15 +4,15 @@ import { model_list } from '../../../openai.js';
 import { callGenericPopup, POPUP_TYPE } from '../../../popup.js';
 
 /**
- * Shows cached vs. non-cached input token counts reported by the API under the built-in message token counter.
- * Works by observing chat completion responses, so it needs no changes to SillyTavern itself.
+ * See Real Token Usage
  *
- * Limitations (the server does not forward the data):
- * - Non-streaming Claude and Gemini replies carry no usage.
- * - OpenAI-like providers that only report usage when asked (stream_options.include_usage) report none while streaming.
+ * Shows the token usage the API reported for each generated message (cached vs. non-cached input, cache writes),
+ * and the cost of it on click. It observes chat completion responses in the browser, so it needs no changes
+ * to SillyTavern itself. It can only show what the SillyTavern server forwards: see the README for the limits.
  */
 
-const SETTINGS_KEY = 'cache_token_usage';
+const SETTINGS_KEY = 'see_real_token_usage';
+const LEGACY_SETTINGS_KEY = 'cache_token_usage';
 const PRICE_PLACEHOLDER = 'claude-sonnet-4, 3, 0.3, 3.75, 15\ngpt-4o, 2.5, 1.25, -, 10';
 // Prices in USD per 1M tokens: model, input, cached, cache_write, output. Checked against the providers' pricing pages.
 const DEFAULT_PRICES = [
@@ -200,7 +200,7 @@ function installFetchObserver() {
                 }
             }
         } catch (error) {
-            console.debug('[Cache Token Usage] Could not observe request', error);
+            console.debug('[See Real Token Usage] Could not observe request', error);
         }
         return response;
     };
@@ -260,7 +260,7 @@ function formatCompact(value) {
 function renderMessage(element) {
     const messageId = Number(element.getAttribute('mesid'));
     const usage = /** @type {TokenUsage|undefined} */ (getContext().chat[messageId]?.extra?.token_usage);
-    let display = element.querySelector('.ctu_usage');
+    let display = element.querySelector('.srtu_usage');
 
     if (!usage) {
         display?.remove();
@@ -273,7 +273,7 @@ function renderMessage(element) {
             return;
         }
         display = document.createElement('div');
-        display.classList.add('ctu_usage');
+        display.classList.add('srtu_usage');
         anchor.after(display);
     }
 
@@ -325,6 +325,12 @@ function renderOne(messageId) {
  */
 
 function getSettings() {
+    if (!extension_settings[SETTINGS_KEY] && extension_settings[LEGACY_SETTINGS_KEY]) {
+        // Settings saved under the extension's previous name
+        extension_settings[SETTINGS_KEY] = extension_settings[LEGACY_SETTINGS_KEY];
+        delete extension_settings[LEGACY_SETTINGS_KEY];
+        saveSettingsDebounced();
+    }
     const settings = extension_settings[SETTINGS_KEY] ?? (extension_settings[SETTINGS_KEY] = { prices: '' });
     if (!settings.defaultsApplied) {
         // Fill in the default prices once, without overwriting rules the user already wrote
@@ -481,7 +487,7 @@ async function showCostPopup(messageId) {
 
 function initSettingsPanel() {
     const html = `
-    <div class="cache_token_usage_settings">
+    <div class="see_real_token_usage_settings">
         <div class="inline-drawer">
             <div class="inline-drawer-toggle inline-drawer-header">
                 <b>See Real Token Usage</b>
@@ -492,12 +498,12 @@ function initSettingsPanel() {
                 <code>model, input, cached, cache_write, output</code>.
                 The model is matched as part of the model ID (longest match wins). Use <code>-</code> for "same as input". Lines starting with # are ignored.
                 Without a rule, the price is taken from the loaded model list when available (e.g. OpenRouter).</small>
-                <textarea id="ctu_prices" class="text_pole textarea_compact" rows="6" placeholder="${escapeHtml(PRICE_PLACEHOLDER)}"></textarea>
+                <textarea id="srtu_prices" class="text_pole textarea_compact" rows="6" placeholder="${escapeHtml(PRICE_PLACEHOLDER)}"></textarea>
             </div>
         </div>
     </div>`;
     document.getElementById('extensions_settings2')?.insertAdjacentHTML('beforeend', html);
-    const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('ctu_prices'));
+    const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('srtu_prices'));
     if (textarea) {
         textarea.value = getSettings().prices;
         textarea.addEventListener('input', () => {
@@ -512,7 +518,7 @@ function initSettingsPanel() {
     initSettingsPanel();
 
     document.addEventListener('click', event => {
-        const target = event.target instanceof Element ? event.target.closest('.ctu_usage') : null;
+        const target = event.target instanceof Element ? event.target.closest('.srtu_usage') : null;
         const mes = target?.closest('.mes');
         if (mes) {
             showCostPopup(Number(mes.getAttribute('mesid')));

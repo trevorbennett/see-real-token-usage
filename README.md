@@ -1,29 +1,79 @@
 # See Real Token Usage
 
-SillyTavern extension that shows the API-reported cached and non-cached input token counts under each message's built-in token counter. It needs no changes to SillyTavern itself.
+A [SillyTavern](https://github.com/SillyTavern/SillyTavern) extension that shows the token usage the API actually reported for each generated message, split into cached and non-cached input. Clicking it shows what that message cost.
+
+SillyTavern's own per-message token count (`123t`) is an estimate from a local tokenizer and says nothing about prompt caching. This extension reads the `usage` data the provider returns instead. It runs entirely in the browser and needs no changes to SillyTavern.
+
+## Features
+
+- **Per-message usage.** Under the avatar of each generated message, up to three lines: `N cached`, `N new`, and `N write` (cache writes, only when above zero). Large numbers are shortened (`1.2k`). Hovering shows the exact numbers plus the output token count.
+- **Cost on click.** Clicking the usage opens a popup with the cost of cached input, non-cached input, cache writes and output, and the total, in cents with fractions of a cent (for example `0.0123¢`).
+- **Configurable prices.** A settings panel (Extensions > See Real Token Usage) holds one price rule per line. It starts with rules for DeepSeek, GPT-4o and Claude Sonnet 5.
+- **Saved with the chat.** The numbers are stored in the message as `extra.token_usage`, so they survive reloads, and are kept per swipe.
+- **Independent of the built-in counter.** The usage shows whether or not "Message token count" is enabled.
 
 ## Install
 
-Copy this folder to `public/scripts/extensions/third-party/` (or install from the repo URL in the Extensions panel), then reload SillyTavern. The usage is shown regardless of the "Message token count" setting.
+Install from the repo URL in SillyTavern's Extensions panel (Install extension), or copy this folder to `public/scripts/extensions/third-party/see-real-token-usage`. Then reload SillyTavern.
 
-## Cost
+## What is shown
 
-Click the usage under a message to see the cost of each part (cached, new, cache write, output) in cents, with fractions of a cent. Prices come from:
+| Line | Meaning |
+|---|---|
+| `cached` | Input tokens read from the provider's prompt cache |
+| `new` | Input tokens processed without the cache |
+| `write` | Input tokens written to the cache (providers that bill for it, such as Anthropic) |
+| tooltip: output | Generated tokens. For Gemini this includes thinking tokens. |
 
-1. Rules under Extensions > See Real Token Usage, one per line: `model, input, cached, cache_write, output` (USD per 1M tokens, `-` = same as input, longest model match wins).
-2. Otherwise the loaded model list, when it has pricing (e.g. OpenRouter).
+A line is left out when the provider didn't report that value. Cohere, for example, reports no cache data, so only `new` is shown.
 
-The rules start out filled with DeepSeek (peak rates), GPT-4o and Claude Sonnet 5/5.5 prices. Edit them as prices change.
+### Usage formats it reads
 
-Costs use current prices, not the prices at generation time.
+- **OpenAI-style `usage`**: `prompt_tokens`, `completion_tokens`, and the cached count from `prompt_tokens_details.cached_tokens` (or `cached_tokens`, or `cache_read_input_tokens`). Cache writes from `prompt_tokens_details.cache_write_tokens` or `cache_creation_input_tokens`. `prompt_tokens` includes cached tokens, so `new` is the remainder.
+- **Anthropic**: `input_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`, `output_tokens`, from both streaming events and full responses. `input_tokens` already excludes cached tokens.
+- **Gemini and Vertex**: `usageMetadata.promptTokenCount`, `cachedContentTokenCount`, `candidatesTokenCount`, `thoughtsTokenCount`.
+- **DeepSeek**: `prompt_cache_hit_tokens` and `prompt_cache_miss_tokens`.
+- **Cohere**: `usage.tokens`.
 
-## Supported formats
+## Cost and prices
 
-OpenAI-style (OpenAI, Azure, OpenRouter, xAI, Groq, Mistral, Fireworks, Moonshot, Claude proxies), Anthropic, Gemini/Vertex, DeepSeek, and Cohere (no cache data).
+The cost uses the model recorded on the message. The price is found in this order:
+
+1. **Your rules.** One per line: `model, input, cached, cache_write, output`. Prices are USD per 1M tokens. The model is matched as a case-insensitive part of the model ID, and the longest match wins. Use `-` for "not specified". Lines starting with `#` are ignored.
+2. **The loaded model list**, if it has pricing for that exact model ID. This is the list of the provider you are currently connected to, such as OpenRouter. It can't price messages from a provider you have since switched away from.
+
+If a rule gives no cached or cache write price, the input price is used for that part and the popup marks it with `*`. If no price is found, the popup shows the token counts and says no price is known.
+
+The default rules:
+
+| Model | Input | Cached | Cache write | Output |
+|---|---|---|---|---|
+| `deepseek-flash`, `deepseek-v4-flash` | 0.30 | 0.006 | none | 1.20 |
+| `deepseek-v4-pro` | 1.32 | 0.044 | none | 3.96 |
+| `gpt-4o` | 2.50 | 1.25 | none | 10 |
+| `claude-sonnet-5` | 2 | 0.20 | 2.50 | 10 |
+| `claude-sonnet-5-5`, `claude-sonnet-5.5` | 2 | 0.10 | 2.50 | 10 |
+
+Things to know about these:
+
+- DeepSeek prices are the **peak** rates. Off-peak is half.
+- `gpt-4o` also matches `gpt-4o-mini`, which has different prices. Add a more specific rule if you use it.
+- Anthropic cache writes use the 5-minute rate.
+- They were taken from the providers' pricing pages and will go out of date. Edit them as prices change.
+- Costs are computed at click time from the current rules, not the prices in effect when the message was generated.
+
+## How it works
+
+The extension wraps `window.fetch` and, for requests to `/api/backends/chat-completions/generate`, reads a clone of the response. It reads streamed (SSE) and non-streamed responses and keeps the latest usage values. When SillyTavern signals that a message was received, the extension attaches the usage of the matching request, found by comparing the message's generation start time with when each request was made. Only the five most recent requests are tracked, and it waits up to 3 seconds for a stream to finish before giving up.
 
 ## Limitations
 
-The SillyTavern server does not forward all usage data:
+The extension can only show what the SillyTavern server passes on, and the server does not forward everything:
 
-- Streaming OpenAI, Azure, DeepSeek and xAI report no usage unless the server sends `stream_options.include_usage`.
-- Non-streaming Claude and Gemini replies have their usage stripped by the server.
+- **Streaming without usage.** Providers that only report usage when the request includes `stream_options.include_usage` (OpenAI, Azure, DeepSeek, xAI and similar) show nothing while streaming, because the server does not send that option. Providers that include usage in the stream on their own, such as Anthropic and Gemini, work.
+- **Non-streaming Claude and Gemini.** The server rewrites these replies and drops the usage fields, so nothing is shown. Non-streaming replies from OpenAI-style providers are passed through unchanged and work.
+- **Chat Completion only.** Text Completion backends (KoboldCpp, ooba and similar) are not covered.
+- **Only saved messages.** Requests that don't produce a chat message, such as impersonation and background (quiet) generations, are not shown.
+- **No history.** Messages generated before the extension was installed have no usage.
+
+Fixing the first two needs a change to the SillyTavern server (sending `stream_options.include_usage` and passing `usage` and `usageMetadata` through). The extension would pick that up without changes.

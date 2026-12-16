@@ -1,10 +1,12 @@
 {
-    "display_name": "Cache Token Usage",
+    "display_name": "See Real Token Usage",
     "loading_order": 100,
     "requires": [],
     "optional": [],
     "js": "index.js",
     "css": "style.css",
-    "author": "local",
-    "version": "1.0.0"
+    "author": "trevorbennett",
+    "version": "1.1.0",
+    "homePage": "https://github.com/trevorbennett/see-real-token-usage",
+    "auto_update": true
 }
