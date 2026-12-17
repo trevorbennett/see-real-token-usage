@@ -447,7 +447,154 @@ function escapeHtml(value) {
 }
 
 /**
- * Shows the cost breakdown of a message's token usage.
+ * Calculates the cost of a usage record.
+ * @param {TokenUsage} usage Token usage
+ * @param {Price} price Price per 1M tokens
+ * @returns {{ parts: { label: string, tokens: number, cents: number, assumed: boolean }[], totalCents: number, assumed: boolean }}
+ */
+function calculateCost(usage, price) {
+    const parts = [];
+    const add = (label, tokens, pricePerMillion, assumed) => {
+        if (typeof tokens === 'number') {
+            parts.push({ label, tokens, cents: tokens * pricePerMillion / 1_000_000 * 100, assumed });
+        }
+    };
+    add('Cached input', usage.cached, price.cached ?? price.input, price.cached === undefined);
+    add('Non-cached input', usage.uncached, price.input, false);
+    if (usage.cache_write) {
+        add('Cache write', usage.cache_write, price.write ?? price.input, price.write === undefined);
+    }
+    add('Output', usage.output, price.output, false);
+    return {
+        parts,
+        totalCents: parts.reduce((sum, x) => sum + x.cents, 0),
+        assumed: parts.some(x => x.assumed),
+    };
+}
+
+/**
+ * Share of input tokens that were read from the cache.
+ * @param {number} cached Cached input tokens
+ * @param {number} totalInput All input tokens (cached, non-cached and cache writes)
+ * @returns {string} Formatted percentage, or a dash if there is nothing to compare
+ */
+function formatHitRate(cached, totalInput) {
+    return totalInput > 0 ? `${(cached / totalInput * 100).toFixed(1)}%` : '–';
+}
+
+/**
+ * Collects every generation in the chat that has usage data, including swipes that were not kept.
+ * @returns {{ usage: TokenUsage, model: string }[]}
+ */
+function collectChatGenerations() {
+    const generations = [];
+    for (const message of getContext().chat) {
+        if (!message || message.is_user || message.is_system) {
+            continue;
+        }
+        const extras = [];
+        if (Array.isArray(message.swipe_info) && message.swipe_info.length) {
+            message.swipe_info.forEach((info, index) => extras.push(index === message.swipe_id ? message.extra : info?.extra));
+        } else {
+            extras.push(message.extra);
+        }
+        for (const extra of extras) {
+            if (extra?.token_usage) {
+                generations.push({ usage: extra.token_usage, model: extra.model ?? '' });
+            }
+        }
+    }
+    return generations;
+}
+
+const NUMBER_CELL = 'style="text-align:right"';
+
+/**
+ * Builds the cost section for a single message.
+ * @param {TokenUsage} usage Token usage
+ * @param {string} model Model ID
+ * @returns {string} HTML
+ */
+function buildMessageSection(usage, model) {
+    const price = findPrice(model);
+    const hasCacheData = typeof usage.cached === 'number';
+    const totalInput = (usage.cached ?? 0) + (usage.uncached ?? 0) + (usage.cache_write ?? 0);
+    const hitRate = hasCacheData ? formatHitRate(usage.cached, totalInput) : 'not reported by this provider';
+
+    if (!price) {
+        const counts = [
+            ['Cached input', usage.cached], ['Non-cached input', usage.uncached],
+            ['Cache write', usage.cache_write], ['Output', usage.output],
+        ].filter(([, tokens]) => typeof tokens === 'number')
+            .map(([label, tokens]) => `<li>${label}: ${tokens}</li>`).join('');
+        return `<p>Cache hit rate: <b>${hitRate}</b></p>
+            <p>No price known for <code>${escapeHtml(model || 'unknown model')}</code>.
+            Add one under Extensions &gt; Cache &amp; Cost Tracker.</p><ul>${counts}</ul>`;
+    }
+
+    const cost = calculateCost(usage, price);
+    const rows = cost.parts.map(x => `<tr><td>${x.label}${x.assumed ? ' *' : ''}</td><td ${NUMBER_CELL}>${x.tokens}</td><td ${NUMBER_CELL}>${formatCost(x.cents)}</td></tr>`);
+    rows.push(`<tr><td><b>Total</b></td><td></td><td ${NUMBER_CELL}><b>${formatCost(cost.totalCents)}</b></td></tr>`);
+    return `<p>Cache hit rate: <b>${hitRate}</b></p>
+        <table style="width:100%">
+        <tr><th style="text-align:left">Type</th><th ${NUMBER_CELL}>Tokens</th><th ${NUMBER_CELL}>Cost</th></tr>
+        ${rows.join('')}</table>
+        <small>Prices: USD per 1M tokens, input ${price.input}${price.cached !== undefined ? `, cached ${price.cached}` : ''}${price.write !== undefined ? `, cache write ${price.write}` : ''}, output ${price.output} (${escapeHtml(price.source)}).
+        ${cost.assumed ? '<br>* No price given for this type; the input price was used.' : ''}</small>`;
+}
+
+/**
+ * Builds the totals section for the whole chat.
+ * @returns {string} HTML
+ */
+function buildChatSection() {
+    const generations = collectChatGenerations();
+    const totals = { cached: 0, uncached: 0, cache_write: 0, output: 0 };
+    let cachedForRate = 0;
+    let inputForRate = 0;
+    let totalCents = 0;
+    let priced = 0;
+    const prices = new Map();
+
+    for (const { usage, model } of generations) {
+        totals.cached += usage.cached ?? 0;
+        totals.uncached += usage.uncached ?? 0;
+        totals.cache_write += usage.cache_write ?? 0;
+        totals.output += usage.output ?? 0;
+
+        // Generations without cache data (e.g. Cohere) would drag the hit rate down, so they are left out of it
+        if (typeof usage.cached === 'number') {
+            cachedForRate += usage.cached;
+            inputForRate += usage.cached + (usage.uncached ?? 0) + (usage.cache_write ?? 0);
+        }
+
+        if (!prices.has(model)) {
+            prices.set(model, findPrice(model));
+        }
+        const price = prices.get(model);
+        if (price) {
+            totalCents += calculateCost(usage, price).totalCents;
+            priced++;
+        }
+    }
+
+    const rows = [
+        ['Cached input tokens', totals.cached],
+        ['Non-cached input tokens', totals.uncached],
+        ...(totals.cache_write ? [['Cache write tokens', totals.cache_write]] : []),
+        ['Output tokens', totals.output],
+    ].map(([label, tokens]) => `<tr><td>${label}</td><td ${NUMBER_CELL}>${tokens}</td></tr>`);
+
+    const unpriced = generations.length - priced;
+    return `<p>Cache hit rate: <b>${formatHitRate(cachedForRate, inputForRate)}</b><br>
+        Total cost: <b>${priced ? formatCost(totalCents) : '–'}</b></p>
+        <table style="width:100%">${rows.join('')}</table>
+        <small>${generations.length} generation${generations.length === 1 ? '' : 's'} with usage data, including swipes you did not keep.
+        ${unpriced ? `<br>${unpriced} of them ${unpriced === 1 ? 'has' : 'have'} no known price and ${unpriced === 1 ? 'is' : 'are'} not in the total cost.` : ''}</small>`;
+}
+
+/**
+ * Shows the cost of a message and the totals for the chat.
  * @param {number} messageId Message ID
  */
 async function showCostPopup(messageId) {
@@ -457,48 +604,9 @@ async function showCostPopup(messageId) {
         return;
     }
 
-    const model = message.extra?.model ?? '';
-    const price = findPrice(model);
-    const rows = [];
-    let totalCents = 0;
-    let assumed = false;
-
-    const addRow = (label, tokens, pricePerMillion, isAssumed) => {
-        if (typeof tokens !== 'number') {
-            return;
-        }
-        const cents = tokens * pricePerMillion / 1_000_000 * 100;
-        totalCents += cents;
-        assumed = assumed || isAssumed;
-        rows.push(`<tr><td>${label}${isAssumed ? ' *' : ''}</td><td style="text-align:right">${tokens}</td><td style="text-align:right">${formatCost(cents)}</td></tr>`);
-    };
-
-    let body;
-    if (price) {
-        addRow('Cached input', usage.cached, price.cached ?? price.input, price.cached === undefined);
-        addRow('Non-cached input', usage.uncached, price.input, false);
-        if (usage.cache_write) {
-            addRow('Cache write', usage.cache_write, price.write ?? price.input, price.write === undefined);
-        }
-        addRow('Output', usage.output, price.output, false);
-        rows.push(`<tr><td><b>Total</b></td><td></td><td style="text-align:right"><b>${formatCost(totalCents)}</b></td></tr>`);
-        body = `<table style="width:100%">
-            <tr><th style="text-align:left">Type</th><th style="text-align:right">Tokens</th><th style="text-align:right">Cost</th></tr>
-            ${rows.join('')}</table>
-            <small>Prices: USD per 1M tokens, input ${price.input}${price.cached !== undefined ? `, cached ${price.cached}` : ''}${price.write !== undefined ? `, cache write ${price.write}` : ''}, output ${price.output} (${escapeHtml(price.source)}).
-            ${assumed ? '<br>* No price given for this type; the input price was used.' : ''}</small>`;
-    } else {
-        const counts = [
-            ['Cached input', usage.cached], ['Non-cached input', usage.uncached],
-            ['Cache write', usage.cache_write], ['Output', usage.output],
-        ].filter(([, tokens]) => typeof tokens === 'number')
-            .map(([label, tokens]) => `<li>${label}: ${tokens}</li>`).join('');
-        body = `<p>No price known for <code>${escapeHtml(model || 'unknown model')}</code>.
-            Add one under Extensions &gt; Cache &amp; Cost Tracker.</p><ul>${counts}</ul>`;
-    }
-
-    await callGenericPopup(`<h3>Cost of message #${messageId}</h3><div class="flex-container flexFlowColumn">${body}</div>
-        <small>Based on current prices, not the prices at generation time.</small>`, POPUP_TYPE.TEXT, '', { allowVerticalScrolling: true });
+    await callGenericPopup(`<h3>Message #${messageId}</h3>${buildMessageSection(usage, message.extra?.model ?? '')}
+        <hr><h3>This chat</h3>${buildChatSection()}
+        <hr><small>Costs use current prices, not the prices at generation time.</small>`, POPUP_TYPE.TEXT, '', { allowVerticalScrolling: true });
 }
 
 function initSettingsPanel() {

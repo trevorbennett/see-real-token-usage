@@ -7,7 +7,7 @@ SillyTavern's own per-message token count (`123t`) is an estimate from a local t
 ## Features
 
 - **Per-message usage.** Under the avatar of each generated message, up to three lines: `N cached`, `N new`, and `N write` (cache writes, only when above zero). Large numbers are shortened (`1.2k`). Hovering shows the exact numbers plus the output token count. The usage is a real button: at least 44px tall, reachable with Tab, opened with Enter or Space or a tap, and announced by screen readers with the exact numbers. Touch screens don't show hover text, but the cost popup lists every number.
-- **Cost on click.** Clicking the usage opens a popup with the cost of cached input, non-cached input, cache writes and output, and the total, in cents with fractions of a cent (for example `0.0123¢`). A checkbox in the settings panel switches the display to dollars (for example `$0.000123`).
+- **Cost on click.** Clicking the usage opens a popup with two sections. *Message* shows the cache hit rate and the cost of cached input, non-cached input, cache writes and output, with a total. *This chat* shows the cache hit rate over the whole chat, the total cost, and the summed token counts. Costs are in cents with fractions of a cent (for example `0.0123¢`). A checkbox in the settings panel switches to dollars (for example `$0.000123`).
 - **Configurable prices.** A settings panel (Extensions > Cache & Cost Tracker) holds one price rule per line. It starts with rules for DeepSeek, GPT-4o and Claude Sonnet 5.
 - **Saved with the chat.** The numbers are stored in the message as `extra.token_usage`, so they survive reloads, and are kept per swipe.
 - **Independent of the built-in counter.** The usage shows whether or not "Message token count" is enabled.
@@ -61,6 +61,13 @@ Things to know about these:
 - Anthropic cache writes use the 5-minute rate.
 - They were taken from the providers' pricing pages and will go out of date. Edit them as prices change.
 - Costs are computed at click time from the current rules, not the prices in effect when the message was generated.
+
+### Cache hit rate and chat totals
+
+The cache hit rate is cached input tokens divided by all input tokens (cached, non-cached and cache writes). The chat totals cover every generation in the chat that has usage data, including swipes you did not keep, since those were billed too. Two details:
+
+- Generations from providers that report no cache data (Cohere, for example) are left out of the hit rate, but their tokens are still counted in the totals.
+- Generations whose model has no known price are left out of the total cost. The popup says how many.
 
 ## How it works
 
