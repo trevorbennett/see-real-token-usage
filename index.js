@@ -343,7 +343,7 @@ function getSettings() {
             saveSettingsDebounced();
         }
     }
-    const settings = extension_settings[SETTINGS_KEY] ?? (extension_settings[SETTINGS_KEY] = { prices: '' });
+    const settings = extension_settings[SETTINGS_KEY] ?? (extension_settings[SETTINGS_KEY] = { prices: '', showDollars: false });
     if (!settings.defaultsApplied) {
         // Fill in the default prices once, without overwriting rules the user already wrote
         settings.defaultsApplied = true;
@@ -425,15 +425,19 @@ function findPrice(model) {
 }
 
 /**
- * Formats US cents with fractions of a cent.
+ * Formats a cost given in US cents, as cents or dollars depending on the setting. Keeps fractions of a cent.
  * @param {number} cents
  * @returns {string}
  */
-function formatCents(cents) {
-    if (cents === 0) {
-        return '0¢';
+function formatCost(cents) {
+    if (getSettings().showDollars) {
+        const dollars = cents / 100;
+        if (dollars === 0) {
+            return '$0';
+        }
+        return `$${dollars >= 1 ? dollars.toFixed(2) : dollars >= 0.01 ? dollars.toFixed(4) : dollars.toFixed(6)}`;
     }
-    return `${cents >= 1 ? cents.toFixed(2) : cents.toFixed(4)}¢`;
+    return cents === 0 ? '0¢' : `${cents >= 1 ? cents.toFixed(2) : cents.toFixed(4)}¢`;
 }
 
 function escapeHtml(value) {
@@ -466,7 +470,7 @@ async function showCostPopup(messageId) {
         const cents = tokens * pricePerMillion / 1_000_000 * 100;
         totalCents += cents;
         assumed = assumed || isAssumed;
-        rows.push(`<tr><td>${label}${isAssumed ? ' *' : ''}</td><td style="text-align:right">${tokens}</td><td style="text-align:right">${formatCents(cents)}</td></tr>`);
+        rows.push(`<tr><td>${label}${isAssumed ? ' *' : ''}</td><td style="text-align:right">${tokens}</td><td style="text-align:right">${formatCost(cents)}</td></tr>`);
     };
 
     let body;
@@ -477,7 +481,7 @@ async function showCostPopup(messageId) {
             addRow('Cache write', usage.cache_write, price.write ?? price.input, price.write === undefined);
         }
         addRow('Output', usage.output, price.output, false);
-        rows.push(`<tr><td><b>Total</b></td><td></td><td style="text-align:right"><b>${formatCents(totalCents)}</b></td></tr>`);
+        rows.push(`<tr><td><b>Total</b></td><td></td><td style="text-align:right"><b>${formatCost(totalCents)}</b></td></tr>`);
         body = `<table style="width:100%">
             <tr><th style="text-align:left">Type</th><th style="text-align:right">Tokens</th><th style="text-align:right">Cost</th></tr>
             ${rows.join('')}</table>
@@ -506,6 +510,10 @@ function initSettingsPanel() {
                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
             </div>
             <div class="inline-drawer-content">
+                <label class="checkbox_label" for="cct_dollars">
+                    <input id="cct_dollars" type="checkbox">
+                    <span>Show costs in dollars instead of cents</span>
+                </label>
                 <small>Prices used for the cost shown when clicking the usage under a message. USD per 1M tokens, one model per line:
                 <code>model, input, cached, cache_write, output</code>.
                 The model is matched as part of the model ID (longest match wins). Use <code>-</code> for "same as input". Lines starting with # are ignored.
@@ -515,6 +523,14 @@ function initSettingsPanel() {
         </div>
     </div>`;
     document.getElementById('extensions_settings2')?.insertAdjacentHTML('beforeend', html);
+    const dollars = /** @type {HTMLInputElement|null} */ (document.getElementById('cct_dollars'));
+    if (dollars) {
+        dollars.checked = Boolean(getSettings().showDollars);
+        dollars.addEventListener('change', () => {
+            getSettings().showDollars = dollars.checked;
+            saveSettingsDebounced();
+        });
+    }
     const textarea = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('cct_prices'));
     if (textarea) {
         textarea.value = getSettings().prices;
