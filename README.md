@@ -82,10 +82,10 @@ The extension wraps `window.fetch` and, for requests to `/api/backends/chat-comp
 
 The extension can only show what the SillyTavern server passes on, and the server does not forward everything:
 
-- **Streaming without usage.** Providers that only report usage when the request includes `stream_options.include_usage` (OpenAI, Azure, DeepSeek, xAI and similar) show nothing while streaming, because the server does not send that option. Providers that include usage in the stream on their own, such as Anthropic and Gemini, work.
+- **Streaming depends on the provider.** The server does not send `stream_options.include_usage`, so a provider that only reports usage when asked reports nothing for streamed replies. Providers that include usage in the stream on their own work. DeepSeek is confirmed to work. Which other providers fall on which side has not been tested.
 - **Non-streaming Claude and Gemini.** The server rewrites these replies and drops the usage fields, so nothing is shown. Non-streaming replies from OpenAI-style providers are passed through unchanged and work.
 - **Chat Completion only.** Text Completion backends (KoboldCpp, ooba and similar) are not covered.
 - **Only saved messages.** Requests that don't produce a chat message, such as impersonation and background (quiet) generations, are not shown.
 - **No history.** Messages generated before the extension was installed have no usage.
 
-Fixing the first two needs a change to the SillyTavern server (sending `stream_options.include_usage` and passing `usage` and `usageMetadata` through). The extension would pick that up without changes.
+Passing the usage fields through for non-streaming Claude and Gemini replies needs a change to the SillyTavern server. So does sending `stream_options.include_usage` for streaming providers that need it. The extension would pick either up without changes.
