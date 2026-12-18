@@ -14,19 +14,52 @@ import { callGenericPopup, POPUP_TYPE } from '../../../popup.js';
 const SETTINGS_KEY = 'cache_cost_tracker';
 const LEGACY_SETTINGS_KEYS = ['see_real_token_usage', 'cache_token_usage'];
 const PRICE_PLACEHOLDER = 'claude-sonnet-4, 3, 0.3, 3.75, 15\ngpt-4o, 2.5, 1.25, -, 10';
-// Prices in USD per 1M tokens: model, input, cached, cache_write, output. Checked against the providers' pricing pages.
-const DEFAULT_PRICES = [
-    '# DeepSeek peak rates (off-peak is half). https://api-docs.deepseek.com/quick_start/pricing',
-    'deepseek-flash, 0.3, 0.006, -, 1.2',
-    'deepseek-v4-flash, 0.3, 0.006, -, 1.2',
-    'deepseek-v4-pro, 1.32, 0.044, -, 3.96',
-    '# OpenAI. GPT-4o mini needs its own line, this one also matches it.',
-    'gpt-4o, 2.5, 1.25, -, 10',
-    '# Anthropic (5 minute cache write). https://platform.claude.com/docs/en/about-claude/pricing',
-    'claude-sonnet-5, 2, 0.2, 2.5, 10',
-    'claude-sonnet-5-5, 2, 0.1, 2.5, 10',
-    'claude-sonnet-5.5, 2, 0.1, 2.5, 10',
-].join('\n');
+// Default price rules, in USD per 1M tokens: model, input, cached, cache_write, output. Checked against the providers' pricing pages.
+// `since` is the defaults version that introduced the group. Groups newer than what a user already has are appended to their rules.
+const DEFAULTS_VERSION = 2;
+const DEFAULT_PRICE_GROUPS = [
+    {
+        since: 1,
+        comment: '# DeepSeek peak rates (off-peak is half). https://api-docs.deepseek.com/quick_start/pricing',
+        rules: [
+            'deepseek-flash, 0.3, 0.006, -, 1.2',
+            'deepseek-v4-flash, 0.3, 0.006, -, 1.2',
+            'deepseek-v4-pro, 1.32, 0.044, -, 3.96',
+        ],
+    },
+    {
+        since: 1,
+        comment: '# OpenAI. GPT-4o mini needs its own line, this one also matches it.',
+        rules: ['gpt-4o, 2.5, 1.25, -, 10'],
+    },
+    {
+        since: 1,
+        comment: '# Anthropic (5 minute cache write). https://platform.claude.com/docs/en/about-claude/pricing',
+        rules: [
+            'claude-sonnet-5, 2, 0.2, 2.5, 10',
+            'claude-sonnet-5-5, 2, 0.1, 2.5, 10',
+            'claude-sonnet-5.5, 2, 0.1, 2.5, 10',
+        ],
+    },
+    {
+        since: 2,
+        comment: '# xAI Grok, prompts under 200k tokens. Longer prompts cost double, which is not modeled. https://docs.grok.com/developers/pricing',
+        rules: [
+            'grok-4.7, 2, 0.5, -, 6',
+            'grok-4.6, 2, 0.5, -, 6',
+            'grok-4.5, 2, 0.3, -, 6',
+            'grok-4.3, 1.25, 0.2, -, 2.5',
+        ],
+    },
+];
+
+/**
+ * @param {typeof DEFAULT_PRICE_GROUPS} groups Rule groups
+ * @returns {string} Rules text with comments
+ */
+function formatPriceGroups(groups) {
+    return groups.map(group => [group.comment, ...group.rules].join('\n')).join('\n');
+}
 const GENERATE_URL = '/api/backends/chat-completions/generate';
 const USAGE_WAIT_MS = 3000;
 const MAX_PENDING = 5;
@@ -344,10 +377,17 @@ function getSettings() {
         }
     }
     const settings = extension_settings[SETTINGS_KEY] ?? (extension_settings[SETTINGS_KEY] = { prices: '', showDollars: false });
-    if (!settings.defaultsApplied) {
-        // Fill in the default prices once, without overwriting rules the user already wrote
-        settings.defaultsApplied = true;
-        settings.prices = settings.prices || DEFAULT_PRICES;
+    const installedVersion = settings.defaultsVersion ?? (settings.defaultsApplied ? 1 : 0);
+    if (installedVersion < DEFAULTS_VERSION) {
+        // Add default prices once, without overwriting rules the user already wrote. Later versions only append new groups.
+        const existing = (settings.prices ?? '').trimEnd();
+        if (installedVersion > 0 || !existing) {
+            const groups = DEFAULT_PRICE_GROUPS.filter(group => group.since > installedVersion);
+            const added = formatPriceGroups(groups);
+            settings.prices = existing ? `${existing}\n${added}` : added;
+        }
+        settings.defaultsVersion = DEFAULTS_VERSION;
+        delete settings.defaultsApplied;
         saveSettingsDebounced();
     }
     return settings;

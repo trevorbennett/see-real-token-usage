@@ -53,12 +53,17 @@ The default rules:
 | `gpt-4o` | 2.50 | 1.25 | none | 10 |
 | `claude-sonnet-5` | 2 | 0.20 | 2.50 | 10 |
 | `claude-sonnet-5-5`, `claude-sonnet-5.5` | 2 | 0.10 | 2.50 | 10 |
+| `grok-4.7`, `grok-4.6` | 2 | 0.50 | none | 6 |
+| `grok-4.5` | 2 | 0.30 | none | 6 |
+| `grok-4.3` | 1.25 | 0.20 | none | 2.50 |
 
 Things to know about these:
 
 - DeepSeek prices are the **peak** rates. Off-peak is half.
 - `gpt-4o` also matches `gpt-4o-mini`, which has different prices. Add a more specific rule if you use it.
 - Anthropic cache writes use the 5-minute rate.
+- Grok prices are for prompts under 200k tokens. xAI bills prompts of 200k tokens or more at double the rates for the whole request. The extension has no long-context tiers, so it underestimates those requests. Models not listed (for example the `grok-4.20` family) have no default rule.
+- When a new version adds default rules, they are appended to your existing rules. Rules you edited or deleted are not touched.
 - They were taken from the providers' pricing pages and will go out of date. Edit them as prices change.
 - Costs are computed at click time from the current rules, not the prices in effect when the message was generated.
 
